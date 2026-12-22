@@ -4,5 +4,6 @@
 
 ### Added
 
+- Chat page at http://localhost:8770 where you can ask the local model questions, reopen past chats, and turn a conversation into a Kanboard task (#7)
 - The chat page can read your Kanboard, say whether your projects are organized, and create tasks (#8)
 - Qwen 3.6 35B-A3B runs locally with a browser chat page that keeps past chats, plus a chief of staff that picks the model, a dashboard and Kanboard setup (#2)
