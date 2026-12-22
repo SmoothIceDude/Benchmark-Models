@@ -112,3 +112,58 @@ Sizes are the default downloads in the [Ollama library](https://ollama.com/libra
 Models marked "No" or "Tight" can still run on a 16 GB card, but part of the model moves to system memory, which is slower.
 
 `flint-1.1` (24 GB) is left out because it leaves little or no room for context on a 24 GB card.
+
+## Step 3: Free up resources by turning off the desktop
+
+Ubuntu Server uses fewer resources than Ubuntu Desktop because it has no graphical interface. That leaves more video memory and system memory for the model. You can get nearly the same result on Ubuntu Desktop by starting it in text mode, without reinstalling.
+
+Measured on the test computer (Ubuntu 26.04, RTX 4080, 61 GB of system memory) with the desktop, Firefox and Claude Desktop open and no model loaded:
+
+| Resource | In use |
+|---|---|
+| Video memory | 581 MB of 16,376 MB |
+| System memory | About 3.9 GB |
+
+Video memory matters most, because every part of the model that fits on the graphics card runs faster.
+
+### Turn the desktop off
+
+This keeps the desktop installed, so you can undo it. Save your work first, because the computer will restart:
+
+```bash
+sudo systemctl set-default multi-user.target
+sudo reboot
+```
+
+Log in with your username and password at the text prompt. Claude Code and Ollama both work there. Web browsers and Claude Desktop do not.
+
+Check how much video memory is in use:
+
+```bash
+nvidia-smi
+```
+
+### Turn the desktop back on
+
+```bash
+sudo systemctl set-default graphical.target
+sudo reboot
+```
+
+### Optional: connect from another computer
+
+Install the SSH server on this computer:
+
+```bash
+sudo apt install openssh-server
+```
+
+Then, from another computer on the same network, replace the username and address with your own (`hostname -I` shows the address):
+
+```bash
+ssh username@192.168.1.50
+```
+
+### Removing the desktop completely
+
+Uninstalling the desktop mainly saves disk space. Once it is turned off, it is no longer using video memory, so uninstalling it should not make the model noticeably faster. For a permanent setup with no desktop, a fresh install of [Ubuntu Server](https://ubuntu.com/download/server) is cleaner than removing the packages by hand.
