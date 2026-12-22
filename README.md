@@ -48,9 +48,46 @@ Open a new terminal, or run `source ~/.bashrc`, then try again. If it still fail
 
 If you see `^[[200~` before the command or `~` after it, the terminal added extra characters when you pasted. Press Ctrl+C, then paste again or type the command.
 
-## Step 2: Pick a local model
+## Step 2: Run the model
 
-These models can run on an RTX 4090 (24 GB of video memory). The last column shows whether they also fit on a 16 GB card such as the RTX 4080.
+This project uses **Qwen 3.6 35B-A3B**. It has 35 billion parameters but uses only about 3 billion for each token, so it can run at a usable speed even when part of it is in system memory.
+
+1. Install [Ollama](https://ollama.com/download), which downloads and runs local models:
+
+   ```bash
+   curl -fsSL https://ollama.com/install.sh | sh
+   ```
+
+2. Download the model (about 23 GB):
+
+   ```bash
+   ollama pull qwen3.6:35b-a3b
+   ```
+
+3. Start it. `--verbose` shows the speed in tokens per second after each answer:
+
+   ```bash
+   ollama run qwen3.6:35b-a3b --verbose
+   ```
+
+4. While it is loaded, check how much is running on the GPU from another terminal:
+
+   ```bash
+   ollama ps
+   ```
+
+### Memory
+
+| Graphics card | What to expect |
+|---|---|
+| RTX 4090 (24 GB) | Most of the model fits, but some may move to system memory |
+| RTX 4080 (16 GB) | A larger part of the model runs from system memory, so it is slower |
+
+Have at least 32 GB of system memory. Close other programs that use the graphics card before benchmarking.
+
+### Other local models
+
+These models can also run on an RTX 4090 (24 GB of video memory). The last column shows whether they also fit on a 16 GB card such as the RTX 4080.
 
 Sizes are the default downloads in the [Ollama library](https://ollama.com/library), checked in December 2026. A model needs a few GB more than its download size while running, and longer contexts need more still.
 
@@ -74,22 +111,4 @@ Sizes are the default downloads in the [Ollama library](https://ollama.com/libra
 
 Models marked "No" or "Tight" can still run on a 16 GB card, but part of the model moves to system memory, which is slower.
 
-`qwen3.6:35b` (23 GB) and `flint-1.1` (24 GB) are left out because they leave little or no room for context on a 24 GB card.
-
-To run a model, install [Ollama](https://ollama.com/download):
-
-```bash
-curl -fsSL https://ollama.com/install.sh | sh
-```
-
-Then start one by name:
-
-```bash
-ollama run gpt-oss:20b
-```
-
-To see how much of it is running on the GPU, run this in another terminal while the model is loaded:
-
-```bash
-ollama ps
-```
+`flint-1.1` (24 GB) is left out because it leaves little or no room for context on a 24 GB card.
