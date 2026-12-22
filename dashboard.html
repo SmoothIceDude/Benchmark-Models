@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chief of staff</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2;
+  --fast: #257de0; --simple: #f47230; --complex: #00b894;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747;
+    --fast: #338ced; --simple: #e76624; --complex: #00a888;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 28px 16px 48px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; margin-bottom: 20px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0; }
+p { margin: 0; }
+.muted { color: var(--ink-2); font-size: 13px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; }
+select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 5px 8px; }
+label { font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+section { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 18px; margin-bottom: 16px; min-width: 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.split { display: flex; gap: 2px; height: 28px; margin: 14px 0 12px; }
+.split div { border-radius: 4px; min-width: 4px; color: #fff; font-size: 13px; line-height: 28px; padding-left: 8px; white-space: nowrap; }
+.split div.narrow { padding: 0; }
+.fast { background: var(--fast); } .simple { background: var(--simple); } .complex { background: var(--complex); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 13px; }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; }
+.bar { display: grid; grid-template-columns: 66px 1fr; align-items: center; margin-top: 12px; font-size: 13px; }
+.track { display: flex; align-items: center; gap: 8px; border-left: 1px solid var(--axis); height: 24px; }
+.track i { height: 16px; border-radius: 0 4px 4px 0; flex: none; }
+.track span { white-space: nowrap; }
+.scroll { overflow-x: auto; margin-top: 10px; }
+table { border-collapse: collapse; width: 100%; min-width: 860px; font-size: 14px; }
+th { text-align: left; font-weight: 500; font-size: 13px; color: var(--ink-2); }
+th, td { padding: 9px 14px 9px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+td { overflow-wrap: anywhere; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+code { font: 13px ui-monospace, monospace; }
+[hidden] { display: none !important; }
+@media (max-width: 700px) { .pair { grid-template-columns: 1fr; gap: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Chief of staff</h1>
+      <p class="muted" id="status" role="status">Loading…</p>
+    </div>
+    <div class="filters">
+      <label>Period <select id="period"><option value="0">All time</option><option value="1">Last 24 hours</option><option value="7">Last 7 days</option></select></label>
+      <label>Picked by <select id="by"><option value="">Anyone</option><option value="chief">Chief</option><option value="you">You</option></select></label>
+      <label>Role <select id="role"><option value="">All</option><option>fast</option><option>simple</option><option>complex</option></select></label>
+    </div>
+  </header>
+
+  <section id="empty" hidden>
+    <h2>No decisions to show</h2>
+    <p class="muted">Ask something with <code>python3 chief.py "your question"</code>, or change the filters. New decisions appear here on their own.</p>
+  </section>
+
+  <div id="content" hidden>
+    <section>
+      <h2>Which models are picked</h2>
+      <p class="muted" id="summary"></p>
+      <div class="split" id="split" role="img"></div>
+      <div class="legend" id="legend"></div>
+    </section>
+    <div class="pair">
+      <section><h2>Speed</h2><p class="muted">Median tokens per second. Higher is faster.</p><div id="speed"></div></section>
+      <section><h2>Time to finish</h2><p class="muted">Median seconds per answer, including loading the model.</p><div id="total"></div></section>
+    </div>
+    <section>
+      <h2>Why each model was picked</h2>
+      <p class="muted" id="shown"></p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Decisions">
+        <table>
+          <thead><tr><th>Time</th><th>Request</th><th>Role</th><th>Reason</th><th class="num">Chief (s)</th><th class="num">Tokens/s</th><th class="num">Answer (s)</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const LIMIT = 100;
+let data = null, last = "";
+
+// Requests and reasons are untrusted text, so everything is added as text, never as HTML.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function median(list) {
+  if (!list.length) return null;
+  const s = [...list].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+const num = (v, d = 1) => v == null ? "–" : v.toFixed(d);
+
+function bars(target, items, field, unit, digits) {
+  const stats = Object.keys(data.roles).map(role => {
+    const values = items.filter(d => d.role === role && d[field] != null).map(d => d[field]);
+    return { role, value: median(values), n: values.length };
+  });
+  const max = Math.max(...stats.map(s => s.value || 0), 0.001);
+  target.replaceChildren(...stats.map(({ role, value, n }) => {
+    const row = el("div", "bar"), track = el("div", "track");
+    row.append(el("span", "", role), track);
+    if (value != null) {
+      const bar = el("i", role);
+      // Leave 70px for the number, so every bar is on the same scale.
+      bar.style.width = `max(2px, calc((100% - 70px) * ${value / max}))`;
+      track.append(bar);
+    }
+    track.append(el("span", value == null ? "muted" : "", value == null ? "No answers yet" : num(value, digits)));
+    row.title = value == null ? `${role}: no answers yet` : `${role} (${data.roles[role]}): ${num(value, digits)} ${unit}, from ${n} ${n === 1 ? "answer" : "answers"}`;
+    return row;
+  }));
+}
+
+function render() {
+  const days = +$("period").value, by = $("by").value, role = $("role").value;
+  const since = days ? Date.now() / 1000 - days * 86400 : 0;
+  const items = data.decisions
+    .filter(d => d.time >= since && (!by || d.picked_by === by) && (!role || d.role === role))
+    .sort((a, b) => b.time - a.time);
+  $("empty").hidden = items.length > 0;
+  $("content").hidden = !items.length;
+  if (!items.length) return;
+
+  const chief = median(items.filter(d => d.chief_s != null).map(d => d.chief_s));
+  $("summary").textContent = `${items.length} ${items.length === 1 ? "request" : "requests"}`
+    + (chief == null ? "" : `. The chief (${data.chief}) takes ${num(chief)} s to decide, at the median.`);
+  const counts = Object.keys(data.roles).map(r => [r, items.filter(d => d.role === r).length]);
+  $("split").setAttribute("aria-label", counts.map(([r, n]) => `${r}: ${n}`).join(", "));
+  $("split").replaceChildren(...counts.filter(([, n]) => n).map(([r, n]) => {
+    const share = Math.round(100 * n / items.length), wide = share >= 8;
+    const part = el("div", wide ? r : `${r} narrow`, wide ? `${share}%` : "");
+    part.style.flex = `${n} 1 0`;
+    part.title = `${r} (${data.roles[r]}): ${n} requests, ${share}%`;
+    return part;
+  }));
+  $("legend").replaceChildren(...counts.map(([r, n]) => {
+    const item = el("span");
+    item.append(el("i", `key ${r}`), `${r} `, el("span", "muted", `${data.roles[r]}, ${n} picked`));
+    return item;
+  }));
+  bars($("speed"), items, "tokens_per_s", "tokens per second", 1);
+  bars($("total"), items, "total_s", "seconds", 2);
+
+  $("shown").textContent = "The reason is the chief's own explanation."
+    + (items.length > LIMIT ? ` Showing the latest ${LIMIT} of ${items.length}.` : "");
+  $("rows").replaceChildren(...items.slice(0, LIMIT).map(d => {
+    const row = el("tr"), who = el("td", "nowrap");
+    who.append(el("i", `key ${d.role}`), d.role, el("div", "muted", d.model));
+    row.append(
+      el("td", "nowrap muted", new Date(d.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })),
+      el("td", "", d.request), who, el("td", "", d.reason),
+      el("td", "num", num(d.chief_s)), el("td", "num", num(d.tokens_per_s)),
+      el("td", "num", d.route_only ? "not run" : num(d.total_s, 2)));
+    return row;
+  }));
+}
+
+async function refresh() {
+  try {
+    const response = await fetch("/data");
+    if (!response.ok) throw new Error(response.status);
+    const text = await response.text();
+    if (text !== last) { last = text; data = JSON.parse(text); render(); }
+    $("status").textContent = "Live. Updates every 3 seconds.";
+  } catch {
+    $("status").textContent = "Disconnected. Restart it with: python3 dashboard.py";
+  }
+}
+for (const id of ["period", "by", "role"]) $(id).addEventListener("change", () => data && render());
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

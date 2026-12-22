@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local chat</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #8a8a8a; --accent: #1f6fc9; --bad: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #a5a5a5;
+    --grid: #303030; --axis: #767676; --accent: #2f78cc; --bad: #ff8a80;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100dvh; display: grid; grid-template-columns: 270px minmax(0, 1fr); background: var(--page); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { background: var(--surface); border: 1px solid var(--axis); border-radius: 7px; padding: 7px 13px; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+aside { border-right: 1px solid var(--grid); background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+aside h2 { font-size: 13px; font-weight: 500; color: var(--ink-2); margin: 0; }
+#list { list-style: none; margin: 0; padding: 2px; overflow-y: auto; min-height: 0; }
+#list li { display: flex; border-radius: 7px; }
+#list li.open { background: var(--grid); }
+#list button { border: 0; background: none; }
+#list .pick { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#list .del { color: var(--ink-2); padding: 7px 10px; }
+main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+#log { flex: 1; overflow-y: auto; padding: 24px 18px; }
+#log > * { max-width: 760px; margin: 0 auto 18px; }
+.msg { overflow-wrap: anywhere; }
+.msg.user { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 14px; }
+.text { white-space: pre-wrap; }
+pre { background: var(--surface); border: 1px solid var(--grid); border-radius: 8px; padding: 12px; overflow-x: auto; margin: 8px 0; }
+code { font: 13px/1.5 ui-monospace, monospace; }
+.muted { color: var(--ink-2); font-size: 13px; }
+.error { color: var(--bad); }
+.task { background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 16px; display: grid; gap: 10px; }
+.task h3 { font-size: 15px; margin: 0; }
+.task label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.task input, .task textarea, .task select { color: var(--ink); font-size: 15px; background: var(--page); border: 1px solid var(--axis); border-radius: 6px; padding: 7px 9px; width: 100%; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#form { border-top: 1px solid var(--grid); padding: 12px 18px 14px; }
+#form > div { max-width: 760px; margin: 0 auto; }
+#text { width: 100%; resize: none; max-height: 200px; background: var(--surface); border: 1px solid var(--axis); border-radius: 9px; padding: 10px 12px; display: block; margin-bottom: 8px; }
+#form .row { justify-content: space-between; }
+@media (max-width: 700px) {
+  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  aside { border-right: 0; border-bottom: 1px solid var(--grid); max-height: 30dvh; }
+}
+</style>
+</head>
+<body>
+<aside>
+  <button id="new" class="main">New chat</button>
+  <h2>Past chats</h2>
+  <ul id="list"></ul>
+</aside>
+<main>
+  <div id="log"></div>
+  <form id="form">
+    <div>
+      <textarea id="text" rows="2" aria-label="Your message" placeholder="Ask a question, or ask for a task" autofocus></textarea>
+      <div class="row">
+        <label class="muted"><input type="checkbox" id="think"> Think first (slower, better for hard questions)</label>
+        <span class="row">
+          <span class="muted" id="status" role="status"></span>
+          <button type="button" id="stop" hidden>Stop</button>
+          <button class="main" id="send">Send</button>
+        </span>
+      </div>
+    </div>
+  </form>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let chat = null, busy = null, model = "";
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+async function api(path, options) {
+  let response;
+  try { response = await fetch(path, options); }
+  catch { throw new Error("Can't reach chat.py. Is it still running?"); }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Something went wrong.");
+  return data;
+}
+const post = (path, body, signal) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+
+// Model text is only ever added as text, never as HTML.
+function show(box, text) {
+  box.replaceChildren();
+  text.split(/^[ \t]*```/m).forEach((part, i) => {
+    if (i % 2) {
+      const pre = el("pre");
+      pre.append(el("code", "", part.replace(/^[^\n]*\n?/, "").replace(/\n$/, "")));
+      box.append(pre);
+    } else if (part.trim()) {
+      const div = el("div", "text");
+      part.trim().split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).forEach((bit, j) =>
+        div.append(j % 2 ? (bit[0] === "`" ? el("code", "", bit.slice(1, -1)) : el("strong", "", bit.slice(2, -2))) : bit));
+      box.append(div);
+    }
+  });
+}
+
+function bubble(role, text) {
+  const box = el("div", "msg " + role);
+  show(box, text);
+  $("log").append(box);
+  return box;
+}
+const toEnd = () => { $("log").scrollTop = $("log").scrollHeight; };
+const nearEnd = () => $("log").scrollHeight - $("log").scrollTop - $("log").clientHeight < 80;
+function fail(error) { $("log").append(el("p", "error", error.message || error)); toEnd(); }
+
+function welcome() {
+  $("log").replaceChildren(el("p", "muted", `You're talking to ${model || "your local model"}. Chats are saved on this computer. Ask whether your projects are organized, or describe some work and I'll offer to add it to Kanboard.`));
+}
+
+async function refresh() {
+  const data = await api("/api/chats");
+  model = data.model;
+  $("list").replaceChildren(...data.chats.map(c => {
+    const li = el("li", c.id === chat ? "open" : "");
+    const pick = el("button", "pick", c.title);
+    pick.title = c.title;
+    if (c.id === chat) pick.setAttribute("aria-current", "true");
+    pick.onclick = () => open(c.id).catch(fail);
+    const del = el("button", "del", "✕");
+    del.setAttribute("aria-label", "Delete chat: " + c.title);
+    del.onclick = async () => {
+      if (!confirm(`Delete "${c.title}"? This can't be undone.`)) return;
+      try {
+        if (c.id === chat) { busy?.abort(); chat = null; history.replaceState(null, "", "#"); welcome(); }
+        await api("/api/chats/" + c.id, { method: "DELETE" });
+        await refresh();
+      } catch (e) { fail(e); }
+    };
+    li.append(pick, del);
+    return li;
+  }));
+}
+
+async function open(id) {
+  busy?.abort();
+  const data = await api("/api/chats/" + id);
+  chat = id;
+  history.replaceState(null, "", "#" + id);
+  $("log").replaceChildren();
+  data.messages.forEach(m => bubble(m.role, m.content));
+  toEnd();
+  await refresh();
+  $("text").focus();
+}
+
+function offer(task, id) {
+  const card = el("form", "task");
+  const field = (name, input) => { const l = el("label", "", name); l.append(input); card.append(l); return input; };
+  card.append(el("h3", "", "Create this task in Kanboard?"));
+  const title = field("Title", el("input")); title.value = task.title; title.required = true; title.maxLength = 255;
+  const about = field("Description", el("textarea")); about.value = task.description; about.rows = 4;
+  const priority = field("Priority", el("select"));
+  ["P1: urgent", "P2: high", "P3: normal", "P4: can wait"].forEach((t, i) => priority.add(new Option(t, i + 1, false, i + 1 === task.priority)));
+  const row = el("div", "row"), yes = el("button", "main", "Create task"), no = el("button", "", "Not now"), note = el("span", "error");
+  no.type = "button";
+  no.onclick = () => card.remove();
+  row.append(yes, no, note);
+  card.append(row);
+  card.onsubmit = async e => {
+    e.preventDefault();
+    yes.disabled = no.disabled = true; note.textContent = "";
+    try {
+      const made = await api("/api/task", post("/api/task", { chat: id, title: title.value, description: about.value, priority: +priority.value }));
+      const done = el("p", "", made.note + " ");
+      const link = el("a", "", "Open it");
+      link.href = made.url; link.target = "_blank"; link.rel = "noopener";
+      done.append(link);
+      card.replaceWith(done);
+    } catch (err) { note.textContent = err.message; yes.disabled = no.disabled = false; }
+  };
+  $("log").append(card);
+}
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text || busy) return;
+  const control = busy = new AbortController();
+  const live = () => busy === control && !control.signal.aborted;
+  if (chat === null) $("log").replaceChildren();
+  document.querySelectorAll(".task").forEach(t => t.remove());
+  const mine = bubble("user", text), box = bubble("assistant", "");
+  $("text").value = ""; $("send").hidden = true; $("stop").hidden = false;
+  $("status").textContent = "Working… the first answer can take a minute or two";
+  toEnd();
+  let answer = "", id = chat, speed = "";
+  try {
+    const { signal } = control;
+    const response = await fetch("/api/send", post("/api/send", { chat, text, think: $("think").checked }, signal));
+    if (!response.ok) throw new Error((await response.json()).error);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || !live()) break;
+      const lines = (rest + value).split("\n");
+      rest = lines.pop();
+      const follow = nearEnd();
+      for (const line of lines) {
+        const d = JSON.parse(line);
+        if (d.chat) { id = chat = d.chat; history.replaceState(null, "", "#" + id); refresh().catch(() => {}); }
+        if (d.thinking) $("status").textContent = "Thinking…";
+        if (d.text) { answer += d.text; $("status").textContent = "Answering…"; }
+        if (d.speed) speed = `${d.speed} tokens/s` + (d.cut_off ? ", cut off: this chat is full" : "");
+        if (d.answered) $("status").textContent = "Checking for a task…";
+        if (d.task) offer(d.task, id);
+        if (d.error) throw new Error(d.error);
+      }
+      if (answer) show(box, answer);
+      if (follow) toEnd();
+    }
+  } catch (err) {
+    if (!control.signal.aborted) fail(err);
+  }
+  if (busy !== control) return;
+  if (!answer && mine.isConnected) { mine.remove(); box.remove(); if (!$("text").value) $("text").value = text; }
+  busy = null;
+  $("send").hidden = false; $("stop").hidden = true; $("status").textContent = speed;
+  $("text").focus();
+  refresh().catch(fail);
+};
+
+$("stop").onclick = () => busy?.abort();
+$("text").onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); }
+};
+$("new").onclick = () => { busy?.abort(); chat = null; history.replaceState(null, "", "#"); welcome(); refresh().catch(fail); $("text").focus(); };
+
+(async () => {
+  try {
+    await refresh();
+    welcome();
+    const id = +location.hash.slice(1);
+    if (id) await open(id);
+  } catch (e) { fail(e); }
+})();
+</script>
+</body>
+</html>

@@ -81,7 +81,7 @@ This project uses **Qwen 3.6 35B-A3B**. It has 35 billion parameters but uses on
 | Graphics card | What to expect |
 |---|---|
 | RTX 4090 (24 GB) | Most of the model fits, but some may move to system memory |
-| RTX 4080 (16 GB) | A larger part of the model runs from system memory, so it is slower |
+| RTX 4080 (16 GB) | Tested: about 75 tokens per second on short answers with an 8,192-token context |
 
 Have at least 32 GB of system memory. Close other programs that use the graphics card before benchmarking.
 
@@ -167,3 +167,114 @@ ssh username@192.168.1.50
 ### Removing the desktop completely
 
 Uninstalling the desktop mainly saves disk space. Once it is turned off, it is no longer using video memory, so uninstalling it should not make the model noticeably faster. For a permanent setup with no desktop, a fresh install of [Ubuntu Server](https://ubuntu.com/download/server) is cleaner than removing the packages by hand.
+
+## Step 4: Let a chief of staff pick the model
+
+`chief.py` sends each request to a small "chief of staff" model, which decides which model should answer and says why.
+
+| Role | Model | Used for |
+|---|---|---|
+| Chief of staff | `granite4.2:3b` | Choosing who answers |
+| Fast | `gemma4:e2b` | Quick facts and one-line answers |
+| Simple | `gemma4:12b` | Emails, summaries, short explanations |
+| Complex | `qwen3.6:35b-a3b` | Code, math, planning, detailed analysis |
+
+Download the models (about 38 GB in total):
+
+```bash
+ollama pull granite4.2:3b
+ollama pull gemma4:e2b
+ollama pull gemma4:12b
+ollama pull qwen3.6:35b-a3b
+```
+
+Ask one question, or run it with no question to chat:
+
+```bash
+python3 chief.py "What is the capital of Japan?"
+python3 chief.py
+```
+
+To choose the model yourself, add `--role fast`, `--role simple` or `--role complex`. To see the choice without an answer, add `--route-only`.
+
+### Dashboard
+
+The dashboard shows which models are picked, why, and how fast they answer:
+
+```bash
+python3 dashboard.py
+```
+
+Then open http://localhost:8765. It only accepts connections from the same computer. Your requests are saved in `~/.local/share/chief/decisions.jsonl`, outside this folder. Delete that file to clear the history.
+
+### If models crash on the graphics card
+
+On the test computer (RTX 4080, driver 620.73.04, Ollama 0.40.25), Ollama's default CUDA 13 mode crashed with a "segmentation fault". CUDA 12 mode worked. To switch to it:
+
+```bash
+sudo mkdir -p /etc/systemd/system/ollama.service.d
+printf '[Service]\nEnvironment="OLLAMA_LLM_LIBRARY=cuda_v12"\n' | sudo tee /etc/systemd/system/ollama.service.d/cuda12.conf
+sudo systemctl daemon-reload
+sudo systemctl restart ollama
+```
+
+## Step 5: Track tasks with Kanboard
+
+[Kanboard](https://kanboard.org/) is a free ticket board that runs on your own computer.
+
+1. Install Docker:
+
+   ```bash
+   sudo apt install docker.io
+   ```
+
+2. Start Kanboard. It only accepts connections from this computer, and starts again after a restart:
+
+   ```bash
+   sudo docker run -d --name kanboard --restart unless-stopped -p 127.0.0.1:8080:80 -v kanboard_data:/var/www/app/data -v kanboard_plugins:/var/www/app/plugins kanboard/kanboard:v1.2.60
+   ```
+
+3. Open http://localhost:8080 and log in with username `admin` and password `admin`. Change the password straight away.
+
+4. In Kanboard, open **Settings**, then **API**, and copy the API token. Then create the board and its first tickets:
+
+   ```bash
+   python3 kanboard_setup.py
+   ```
+
+### How tickets are managed
+
+- **Ticket number:** Kanboard numbers each ticket in the order it is created (#1, #2, #3).
+- **Priority:** P1 is the most urgent and P4 can wait. New tickets start at P3.
+- **Columns:** Backlog, Ready, In progress, Testing, Done.
+- **What to do next:** take the lowest P number in Ready. If two match, take the lower ticket number.
+- **Limit:** keep one ticket in progress at a time, and move it to Done only after it has been tested.
+
+## Step 6: Chat with the model in your browser
+
+`chat.py` is a chat page for Qwen 3.6 35B-A3B. It keeps your past chats so you can pick them up later, and can turn a conversation into a Kanboard task.
+
+1. Save your Kanboard API token (Kanboard: **Settings**, then **API**). This is only needed once, or after you reset the token:
+
+   ```bash
+   python3 chat.py --kanboard-token
+   ```
+
+2. Start the page, then open http://localhost:8770:
+
+   ```bash
+   python3 chat.py
+   ```
+
+Ask for a task in your own words. If details are missing, the model asks for them. Once it has enough, a form appears where you can edit the task. Nothing is sent to Kanboard until you click **Create task**. New tasks go in Backlog.
+
+The page only accepts connections from the same computer. Chats are saved in `~/.local/share/chief/chats.db` and the token in `~/.config/chief/kanboard_token`, both outside this folder.
+
+The model can also read your board. Try "Are my projects organized?" or "What should I do next?" It checks for missing descriptions or priorities, overdue or stuck tasks, duplicate titles, urgent tasks left in Backlog, and more than one task in progress. It can't move or change existing tasks.
+
+## Priorities
+
+1. Get the models running reliably on the graphics card.
+2. Chief of staff that picks the model (`chief.py`).
+3. Dashboard that shows which model was picked and why (`dashboard.py`).
+4. Coding agent in the terminal, where one agent writes code, the tests are run, a second agent looks for bugs, and a third checks that the answer is relevant to the request. Not built yet.
