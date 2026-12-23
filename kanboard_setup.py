@@ -16,7 +16,7 @@ import urllib.request
 
 ADDRESS = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
 BOARD = "Benchmark-Models"
-COLUMNS = ["Backlog", "Ready", "In progress", "Testing", "Done"]
+COLUMNS = ["Backlog", "Ready", "In progress", "Testing", "Validate", "Done"]
 
 # (priority, column, title, description). Priority 1 is the most urgent.
 TICKETS = [

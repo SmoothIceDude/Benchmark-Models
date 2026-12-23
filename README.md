@@ -246,7 +246,7 @@ sudo systemctl restart ollama
 
 - **Ticket number:** Kanboard numbers each ticket in the order it is created (#1, #2, #3).
 - **Priority:** P1 is the most urgent and P4 can wait. New tickets start at P3.
-- **Columns:** Backlog, Ready, In progress, Testing, Done.
+- **Columns:** Backlog, Ready, In progress, Testing, Validate, Done. Tasks in Validate are finished and waiting for you to check.
 - **What to do next:** take the lowest P number in Ready. If two match, take the lower ticket number.
 - **Limit:** keep one ticket in progress at a time, and move it to Done only after it has been tested.
 
@@ -271,6 +271,47 @@ Ask for a task in your own words. If details are missing, the model asks for the
 The page only accepts connections from the same computer. Chats are saved in `~/.local/share/chief/chats.db` and the token in `~/.config/chief/kanboard_token`, both outside this folder.
 
 The model can also read your board. Try "Are my projects organized?" or "What should I do next?" It checks for missing descriptions or priorities, overdue or stuck tasks, duplicate titles, urgent tasks left in Backlog, and more than one task in progress. It can't move or change existing tasks.
+
+## Step 7: Manage models in containers
+
+A container keeps a model and everything it needs separate from the rest of the computer. This step installs:
+
+- **[Portainer](https://www.portainer.io/)**, a web page for starting, stopping and watching containers. It can also manage Docker on other computers.
+- **Gemma 4 12B** in its own container, using the graphics card.
+
+Run this as yourself, not with `sudo`. It asks for your password, downloads about 12 GB and ends with a test:
+
+```bash
+bash containers/setup.sh
+```
+
+Then open https://localhost:9443. Your browser will warn about the certificate, because Portainer made its own. That is expected at this address.
+
+Portainer asks for a one-time setup token. This shows it:
+
+```bash
+sudo docker logs portainer 2>&1 | grep setup_token= | tail -1
+```
+
+Copy the part after `setup_token=` into the page and create a password of at least 12 characters. You have 5 minutes from when the script finishes. If Portainer says it timed out, run `sudo docker restart portainer`, reload the page and get the token again.
+
+| What | Address |
+|---|---|
+| Portainer | https://localhost:9443 |
+| Gemma 4 in a container | http://localhost:11435 |
+| Ollama installed on Ubuntu | http://localhost:11434 |
+
+Both only accept connections from the same computer. Portainer has full control of Docker, so use a strong password.
+
+Add another model to the container:
+
+```bash
+sudo docker exec gemma ollama pull gemma4:e2b
+```
+
+To run a model in a container of its own, copy the `gemma` section in `containers/compose.yaml`, change its name, port and volume, then run `sudo docker compose -f containers/compose.yaml up -d`.
+
+**The models share one graphics card.** A 16 GB card can't hold Qwen and Gemma 4 12B together, so whichever loads second runs partly from system memory and is slower. The container releases the card after 5 minutes without use. To release Qwen straight away, run `ollama stop qwen3.6:35b-a3b`.
 
 ## Priorities
 

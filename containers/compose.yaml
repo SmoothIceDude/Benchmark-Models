@@ -1,0 +1,44 @@
+# Containers for this project. Set up with: bash containers/setup.sh
+# Every address below only accepts connections from this computer.
+name: benchmark-models
+
+services:
+  portainer:  # web page for managing containers: https://localhost:9443
+    image: portainer/portainer-ce:2.45.6
+    container_name: portainer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9443:9443"
+    volumes:
+      # This gives Portainer full control of Docker, so keep its password strong.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+
+  gemma:  # its own Ollama, separate from the one installed on Ubuntu (port 11434)
+    image: ollama/ollama:0.40.25
+    container_name: gemma
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11435:11434"
+    environment:
+      OLLAMA_LLM_LIBRARY: cuda_v12  # the default CUDA 13 mode crashed on the test computer
+      OLLAMA_KEEP_ALIVE: 5m         # then give the graphics card back to other models
+    volumes:
+      - gemma_models:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  portainer_data:
+  gemma_models:
