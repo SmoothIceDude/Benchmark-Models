@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-26
+
+### Added
+
+- Use the local models over the internet through an OpenAI-style API, protected by tokens you can create and revoke. Set it up with api/setup.sh (#9)
+
 ## 2026-12-22
 
 ### Added

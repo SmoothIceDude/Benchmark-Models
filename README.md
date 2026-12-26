@@ -313,6 +313,48 @@ To run a model in a container of its own, copy the `gemma` section in `container
 
 **The models share one graphics card.** A 16 GB card can't hold Qwen and Gemma 4 12B together, so whichever loads second runs partly from system memory and is slower. The container releases the card after 5 minutes without use. To release Qwen straight away, run `ollama stop qwen3.6:35b-a3b`.
 
+## Step 8: Use the models over the internet
+
+This gives your models a web address such as `https://api.yourdomain.com`, protected by tokens. It works with apps that accept an OpenAI-style address. A Cloudflare Tunnel makes the connection, so no router ports are opened.
+
+1. **Get a domain on Cloudflare.** Create a free account at https://dash.cloudflare.com, then buy a domain there. If you already own one elsewhere, add it to Cloudflare and change its nameservers to the ones Cloudflare gives you. That moves the whole domain, so first check that Cloudflare copied every DNS record, or its website and email can stop working. Turn off DNSSEC at the old company before you change them.
+2. **Run the setup** as yourself, not with `sudo`, using your own address:
+
+   ```bash
+   bash api/setup.sh api.yourdomain.com
+   ```
+
+3. **Create a token** for each device or app. It is shown once:
+
+   ```bash
+   python3 api/api.py token my-laptop
+   ```
+
+Try it from any computer:
+
+```bash
+curl https://api.yourdomain.com/v1/chat/completions \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "gemma4:12b", "messages": [{"role": "user", "content": "Hello"}], "stream": true}'
+```
+
+In an app, set the base URL to `https://api.yourdomain.com/v1` and use your token as the API key. The models are `qwen3.6:35b-a3b`, `gemma4:12b` and `gemma4:e2b`.
+
+| To do this | Run |
+|---|---|
+| List tokens | `python3 api/api.py tokens` |
+| Stop a token working | `python3 api/api.py revoke my-laptop` |
+| See who used it, without prompts | `journalctl -u chief-api -n 50` |
+| Take it off the internet | `sudo systemctl disable --now chief-tunnel` |
+| Put it back | `sudo systemctl enable --now chief-tunnel` |
+
+- **Keep tokens private.** Anyone with one can use your computer's models. Don't put them in code or on GitHub.
+- **Use `"stream": true`.** Cloudflare drops a request after about two minutes of silence, and a large model can take longer than that to load. Streaming avoids this.
+- **Limits:** two answers at once, 8192 tokens per answer and 8 MB per request. Change them at the top of `api/api.py`, then run `sudo systemctl restart chief-api`.
+- **Privacy:** Cloudflare handles the encryption for your address, so it is able to see the traffic. Prompts and answers aren't logged on this computer.
+- Your computer has to be on and awake.
+
 ## Priorities
 
 1. Get the models running reliably on the graphics card.
