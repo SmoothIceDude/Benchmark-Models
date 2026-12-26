@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="application-name" content="fein-chat">
+<meta name="description" content="Chat with the Fein Industries AI model.">
+<link rel="icon" href="data:,">
+<title>Fein Industries</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f9f9f9, #0b0b0b); --surface: light-dark(#fff, #191919);
+  --ink: light-dark(#191919, #efefef); --ink-2: light-dark(#666, #a5a5a5);
+  --grid: light-dark(#e7e7e7, #303030); --axis: light-dark(#8a8a8a, #767676);
+  --accent: light-dark(#1f6fc9, #2f78cc); --bad: light-dark(#b3261e, #ff8a80);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: var(--page); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header > div, #log > *, form > div { width: 100%; max-width: 760px; margin-inline: auto; }
+header { background: var(--surface); border-bottom: 1px solid var(--grid); padding: 10px 18px; }
+header > div, .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+h1 { font-size: 17px; margin: 0; }
+button, textarea { font: inherit; color: inherit; }
+button { background: var(--surface); border: 1px solid var(--axis); border-radius: 7px; padding: 7px 14px; cursor: pointer; }
+button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#log { flex: 1; overflow-y: auto; padding: 24px 18px; }
+#log > * { margin-bottom: 18px; }
+.msg { overflow-wrap: anywhere; }
+.user { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 14px; }
+.text { white-space: pre-wrap; }
+pre { background: var(--surface); border: 1px solid var(--grid); border-radius: 8px; padding: 12px; overflow-x: auto; margin: 8px 0; }
+code { font: 14px/1.5 ui-monospace, monospace; }
+.muted { color: var(--ink-2); font-size: 13px; }
+.error { color: var(--bad); }
+form { border-top: 1px solid var(--grid); padding: 12px 18px 14px; }
+#text { width: 100%; resize: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 9px; padding: 10px 12px; display: block; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header><div><h1>Fein Industries</h1><button type="button" id="new">New chat</button></div></header>
+<div id="log"></div>
+<form id="form"><div>
+  <textarea id="text" rows="2" maxlength="4000" aria-label="Your message" placeholder="Ask a question" autofocus></textarea>
+  <div class="row">
+    <span class="muted" id="status" role="status"></span>
+    <span class="row"><label class="muted"><input type="checkbox" id="think" checked> Think first (slower, more accurate)</label><button type="button" id="stop" hidden>Stop</button><button class="main" id="send">Send</button></span>
+  </div>
+</div></form>
+<script>
+const $ = id => document.getElementById(id);
+const NOTE = "AI can make mistakes. Don't share private information.";
+let talk = [], busy = null;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// Model text is only ever added as text, never as HTML.
+function show(box, text) {
+  box.replaceChildren();
+  text.split(/^[ \t]*```/m).forEach((part, i) => {
+    if (i % 2) {
+      const pre = el("pre");
+      pre.append(el("code", "", part.replace(/^[^\n]*\n?/, "").replace(/\n$/, "")));
+      box.append(pre);
+    } else if (part.trim()) {
+      const div = el("div", "text");
+      part.trim().replace(/^#{1,6} +(.+)$/gm, (_, title) => `**${title.replaceAll("*", "")}**`).split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).forEach((bit, j) =>
+        div.append(j % 2 ? (bit[0] === "`" ? el("code", "", bit.slice(1, -1)) : el("strong", "", bit.slice(2, -2))) : bit));
+      box.append(div);
+    }
+  });
+}
+function bubble(role, text) {
+  const box = el("div", "msg " + role);
+  show(box, text);
+  $("log").append(box);
+  return box;
+}
+const toEnd = () => { $("log").scrollTop = $("log").scrollHeight; };
+const nearEnd = () => $("log").scrollHeight - $("log").scrollTop - $("log").clientHeight < 80;
+
+function reset() {
+  busy?.abort();
+  busy = null;
+  talk = [];
+  $("log").replaceChildren(el("p", "", "Hi! Ask me anything."),
+    el("p", "muted", "This AI model runs on our own computer. Your chat isn't saved, and it disappears when you close or reload this page."));
+  $("send").hidden = false; $("stop").hidden = true; $("status").textContent = NOTE;
+  $("text").focus();
+}
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text || busy) return;
+  const control = busy = new AbortController();
+  if (!talk.length) $("log").replaceChildren();
+  document.querySelectorAll("p.error").forEach(p => p.remove());
+  const mine = bubble("user", text), box = bubble("assistant", "");
+  $("text").value = ""; $("send").hidden = true; $("stop").hidden = false;
+  $("status").textContent = "Working… the first answer can take a minute or two";
+  toEnd();
+  let answer = "", finished = false, cut = false, problem = "";
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: control.signal,
+      body: JSON.stringify({ think: $("think").checked, messages: [...talk, { role: "user", content: text }] }),
+    });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || "The model is offline right now. Please try again later.");
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = "";
+    while (!finished) {
+      const { done, value } = await reader.read();
+      if (done || control.signal.aborted) break;
+      const lines = (rest + value).split("\n");
+      rest = lines.pop();
+      const follow = nearEnd();
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        const d = JSON.parse(line.slice(6));
+        if (d.thinking) $("status").textContent = "Thinking… hard questions can take a minute or two";
+        if (d.text) { answer += d.text; $("status").textContent = "Answering…"; }
+        if (d.done) { finished = true; cut = d.cut_off; }
+        if (d.error) throw new Error(d.error);
+      }
+      if (answer) show(box, answer);
+      if (follow) toEnd();
+    }
+    if (finished && !answer) problem = "The model ran out of room before it could answer. Try a simpler question, or turn off Think first.";
+    if (!finished && !control.signal.aborted) problem = "The connection was lost. Please try again.";
+  } catch (err) {
+    if (!control.signal.aborted) problem = err instanceof TypeError ? "Can't connect. Please try again." : err.message;
+  }
+  if (busy !== control) return;  // a new chat was started
+  if (answer) talk.push({ role: "user", content: text }, { role: "assistant", content: answer });
+  else { mine.remove(); box.remove(); if (!$("text").value) $("text").value = text; }
+  if (problem) { $("log").append(el("p", "error", problem)); toEnd(); }
+  busy = null;
+  $("send").hidden = false; $("stop").hidden = true;
+  $("status").textContent = cut ? "The answer reached its length limit. Say \"continue\" for more." : NOTE;
+  $("text").focus();
+};
+$("stop").onclick = () => busy?.abort();
+$("new").onclick = reset;
+$("text").onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); }
+};
+reset();
+</script>
+</body>
+</html>

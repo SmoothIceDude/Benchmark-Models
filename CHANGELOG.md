@@ -4,6 +4,7 @@
 
 ### Added
 
+- Public chat page for Qwen 3.6 35B-A3B on your own domain, with usage limits and a Think first option. Set it up with site/setup.sh (#10)
 - Use the local models over the internet through an OpenAI-style API, protected by tokens you can create and revoke. Set it up with api/setup.sh (#9)
 
 ## 2026-12-22

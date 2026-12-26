@@ -355,6 +355,30 @@ In an app, set the base URL to `https://api.yourdomain.com/v1` and use your toke
 - **Privacy:** Cloudflare handles the encryption for your address, so it is able to see the traffic. Prompts and answers aren't logged on this computer.
 - Your computer has to be on and awake.
 
+## Step 9: Put a public chat page on your domain
+
+This puts a chat page for Qwen 3.6 35B-A3B at your main address, such as `https://yourdomain.com`. **Anyone can use it without signing in**, and it runs on your graphics card. Do Step 8 first.
+
+```bash
+bash site/setup.sh yourdomain.com
+```
+
+This **replaces** whatever `yourdomain.com` and `www.yourdomain.com` show now, so first write down their records in Cloudflare under **DNS > Records**. The API from Step 8 keeps its own address and tunnel. The setup also restarts Ollama and fixes it missing the graphics card when the computer starts from a slow drive.
+
+| To do this | Run |
+|---|---|
+| Take it offline | `sudo systemctl disable --now chief-site-tunnel` |
+| Put it back | `sudo systemctl enable --now chief-site-tunnel` |
+| See how busy it is, without messages | `journalctl -u chief-site -n 50` |
+
+- **It is separate from your own chat page.** It can't reach your saved chats, your Kanboard or the rest of your home folder.
+- **Limits:** 6 questions a minute and 60 a day per visitor, 1000 a day in total, and one answer at a time with four people in line. Change them at the top of `site/site.py`, then run `sudo systemctl restart chief-site`. Restarting also resets the counts.
+- **Think first** is on by default. It is more accurate on hard questions, but an answer can take a minute or two and others wait in line meanwhile. Visitors can turn it off.
+- **What it says about you:** it only knows that Fein Industries is an AI and robot development site. To teach it more, edit `SYSTEM` in `site/site.py`. Only add things anyone may read.
+- **Privacy:** messages aren't saved or logged on this computer. Cloudflare is able to see the traffic.
+- **It can be wrong or say something you wouldn't**, and visitors may try to make it. There is no content filter beyond the model's own.
+- Your computer has to be on and awake. The first answer after a quiet spell is slow while the model loads.
+
 ## Priorities
 
 1. Get the models running reliably on the graphics card.
